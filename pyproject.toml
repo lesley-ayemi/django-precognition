@@ -9,6 +9,7 @@ description = "Laravel Precognition (live validation) for Django Forms and Djang
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
+authors = [{ name = "lesley-ayemi" }]
 dependencies = ["Django>=5.2"]
 keywords = ["django", "precognition", "validation", "inertia", "laravel", "drf"]
 classifiers = [
@@ -20,9 +21,17 @@ classifiers = [
     "Typing :: Typed",
 ]
 
+[project.urls]
+Homepage = "https://github.com/lesley-ayemi/django-precognition"
+Source = "https://github.com/lesley-ayemi/django-precognition"
+Issues = "https://github.com/lesley-ayemi/django-precognition/issues"
+
 [project.optional-dependencies]
 drf = ["djangorestframework>=3.14"]
 test = ["pytest", "pytest-django", "djangorestframework>=3.14"]
+
+[tool.hatch.build.targets.sdist]
+exclude = [".github"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/django_precognition"]
