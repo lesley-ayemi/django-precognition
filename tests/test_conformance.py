@@ -3,6 +3,7 @@
 Requires Node 18+ and `npm install` in tests/conformance/. Skipped otherwise.
 """
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -14,9 +15,13 @@ from tests.testapp.models import Post
 HERE = Path(__file__).parent / "conformance"
 NODE = shutil.which("node")
 
+CLIENT_MISSING = NODE is None or not (HERE / "node_modules" / "laravel-precognition").exists()
+
+if CLIENT_MISSING and os.environ.get("REQUIRE_CONFORMANCE"):
+    raise RuntimeError("REQUIRE_CONFORMANCE is set but node or the JS client is missing")
+
 pytestmark = pytest.mark.skipif(
-    NODE is None or not (HERE / "node_modules" / "laravel-precognition").exists(),
-    reason="needs node and `npm install` in tests/conformance",
+    CLIENT_MISSING, reason="needs node and `npm install` in tests/conformance"
 )
 
 
