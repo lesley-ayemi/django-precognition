@@ -9,13 +9,13 @@ description = "Laravel Precognition (live validation) for Django Forms and Djang
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
-dependencies = ["Django>=4.2"]
+dependencies = ["Django>=5.2"]
 keywords = ["django", "precognition", "validation", "inertia", "laravel", "drf"]
 classifiers = [
     "Framework :: Django",
-    "Framework :: Django :: 4.2",
     "Framework :: Django :: 5.2",
     "Framework :: Django :: 6.0",
+    "Framework :: Django :: 6.1",
     "Programming Language :: Python :: 3",
     "Typing :: Typed",
 ]
