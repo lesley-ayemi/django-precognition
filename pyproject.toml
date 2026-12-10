@@ -1,0 +1,33 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "django-precognition"
+version = "0.1.0"
+description = "Laravel Precognition (live validation) for Django Forms and Django REST Framework."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+dependencies = ["Django>=4.2"]
+keywords = ["django", "precognition", "validation", "inertia", "laravel", "drf"]
+classifiers = [
+    "Framework :: Django",
+    "Framework :: Django :: 4.2",
+    "Framework :: Django :: 5.2",
+    "Framework :: Django :: 6.0",
+    "Programming Language :: Python :: 3",
+    "Typing :: Typed",
+]
+
+[project.optional-dependencies]
+drf = ["djangorestframework>=3.14"]
+test = ["pytest", "pytest-django", "djangorestframework>=3.14"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/django_precognition"]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "tests.settings"
+pythonpath = [".", "src"]
+testpaths = ["tests"]

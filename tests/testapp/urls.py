@@ -1,0 +1,18 @@
+from django.urls import include, path
+from rest_framework.routers import SimpleRouter
+
+from . import views
+
+router = SimpleRouter()
+router.register("api/posts", views.PostViewSet)
+
+urlpatterns = [
+    path("posts/", views.PostCreate.as_view()),
+    path("posts/<int:pk>/", views.PostUpdate.as_view()),
+    path("fbv/", views.fbv_create),
+    path("explicit/", views.explicit_create),
+    path("unmarked/", views.unmarked),
+    path("api/protected/", views.ProtectedCreate.as_view()),
+    path("api/plain/", views.PlainAPIView.as_view()),
+    path("", include(router.urls)),
+]
