@@ -13,10 +13,32 @@ from typing import Any
 
 from django.http import HttpResponse
 from django.utils.cache import patch_vary_headers
+from django.utils.datastructures import MultiValueDict
+from rest_framework.parsers import DataAndFiles, MultiPartParser
 
 from .core import PRECOGNITION_HEADER, is_precognitive, response_for_errors
+from .multipart import has_bracket_keys, nest
 
 WRITE_METHODS = frozenset({"POST", "PUT", "PATCH"})
+
+
+class NestedMultiPartParser(MultiPartParser):
+    """``MultiPartParser`` that understands the JS clients' bracket keys.
+
+    ``address[city]``, ``tags[0]`` and ``items[0][qty]`` become nested
+    dicts and lists, with uploaded files placed at their paths, so nested
+    serializers and ``ListField`` validate the same as with a JSON body.
+    Payloads without bracket keys are returned unchanged.
+    """
+
+    def parse(self, stream: Any, media_type: Any = None, parser_context: Any = None) -> Any:
+        result = super().parse(stream, media_type, parser_context)
+        if not has_bracket_keys(result.data, result.files):
+            return result
+        # Files are placed in the nested data (request.data). Leaving them in
+        # `files` too would make DRF merge them in again under their raw keys,
+        # so request.FILES is empty for bracket-encoded payloads.
+        return DataAndFiles(nest([result.data, result.files]), MultiValueDict())
 
 
 class _ShortCircuit(Exception):
@@ -38,6 +60,10 @@ class PrecognitionMixin:
 
     precognitive = True
     precognition_serializer_class: type | None = None
+    #: Swap DRF's MultiPartParser for NestedMultiPartParser, so multipart
+    #: requests from the JS clients parse the same way for validation and
+    #: for the real submit.
+    precognition_nested_multipart = True
 
     # -- hooks ---------------------------------------------------------------
 
@@ -77,6 +103,14 @@ class PrecognitionMixin:
         return is_precognitive(request) and request.method in WRITE_METHODS
 
     # -- DRF plumbing --------------------------------------------------------
+
+    def get_parsers(self) -> list[Any]:
+        parsers = super().get_parsers()  # type: ignore[misc]
+        if not self.precognition_nested_multipart:
+            return parsers
+        return [
+            NestedMultiPartParser() if type(p) is MultiPartParser else p for p in parsers
+        ]
 
     def initial(self, request: Any, *args: Any, **kwargs: Any) -> None:
         super().initial(request, *args, **kwargs)  # type: ignore[misc]

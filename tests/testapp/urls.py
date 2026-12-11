@@ -18,5 +18,9 @@ urlpatterns = [
     path("async-unmarked/", views.async_unmarked),
     path("api/protected/", views.ProtectedCreate.as_view()),
     path("api/plain/", views.PlainAPIView.as_view()),
+    path("upload/", views.UploadView.as_view()),
+    path("orders/", views.OrderView.as_view()),
+    path("orders-fbv/", views.order_fbv),
+    path("api/upload/", views.UploadAPIView.as_view()),
     path("", include(router.urls)),
 ]
