@@ -155,6 +155,45 @@ def errors_of(validator: Any) -> Any:
     return validator.errors
 
 
+class combine:
+    """Validate a form together with formsets (or other validators) as one.
+
+    ``combine(form, items=item_formset)`` has ``is_valid()`` and ``errors``,
+    so it works anywhere a form does. Formset errors are reported per row
+    as ``items.0.qty``; formset-wide errors (e.g. ``validate_min``) appear
+    under ``items``::
+
+        if response := precognition_response(request, combine(form, items=formset)):
+            return response
+    """
+
+    def __init__(self, form: Any = None, **children: Any) -> None:
+        self.form = form
+        self.children = children
+
+    def _parts(self) -> list[Any]:
+        return [p for p in (self.form, *self.children.values()) if p is not None]
+
+    def is_valid(self) -> bool:
+        results = [part.is_valid() for part in self._parts()]  # validate every part
+        return all(results)
+
+    @property
+    def errors(self) -> dict[str, Any]:
+        errors: dict[str, Any] = dict(self.form.errors) if self.form is not None else {}
+        for name, child in self.children.items():
+            if hasattr(child, "non_form_errors"):  # a formset
+                child_errors: Any = [dict(e) for e in child.errors] + list(child.non_form_errors())
+                if not any(child_errors):
+                    continue
+            else:
+                child_errors = child.errors
+                if not child_errors:
+                    continue
+            errors[name] = child_errors
+        return errors
+
+
 def response_for_errors(request: HttpRequest, errors: Any) -> HttpResponse:
     """Build the 204/422 precognition response for raw validation errors."""
     flat = filter_errors(flatten_errors(errors or {}), validate_only_fields(request))
@@ -213,3 +252,20 @@ def request_data(request: HttpRequest) -> Any:
         request._precognition_json = data  # type: ignore[attr-defined]
         return data
     return request.POST
+
+
+def form_data(request: HttpRequest, form_class: type | None = None) -> tuple[Any, Any]:
+    """``(data, files)`` to bind ``form_class`` to, for any client encoding.
+
+    Decodes JSON bodies, and for multipart bodies maps the clients' PHP-style
+    keys (``tags[0]``, ``address[city]``) and ``"1"``/``"0"`` booleans onto
+    Django conventions. Use it in a custom ``get_form``::
+
+        data, files = form_data(request, PostForm)
+        return PostForm(data, files, instance=post)
+    """
+    from .multipart import normalize_form_data
+
+    if request.content_type == "multipart/form-data":
+        return normalize_form_data(request.POST, request.FILES, form_class)
+    return request_data(request), request.FILES

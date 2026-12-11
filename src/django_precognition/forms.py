@@ -12,8 +12,9 @@ from django.utils.cache import patch_vary_headers
 
 from .core import (
     PRECOGNITION_HEADER,
+    combine,
+    form_data,
     is_precognitive,
-    request_data,
     response_for_errors,
 )
 
@@ -41,19 +42,35 @@ class PrecognitionFormMixin:
     def get_form_kwargs(self) -> dict[str, Any]:
         kwargs = super().get_form_kwargs()  # type: ignore[misc]
         request = self.request  # type: ignore[attr-defined]
-        if "data" in kwargs and request.content_type == "application/json":
-            kwargs["data"] = request_data(request)
+        if "data" in kwargs:
+            kwargs["data"], kwargs["files"] = form_data(
+                request, self.get_form_class()  # type: ignore[attr-defined]
+            )
         return kwargs
+
+    def get_precognition_formsets(self, form: Any) -> dict[str, Any]:
+        """Formsets to validate with the form, keyed by the field name the
+        client uses (``{"items": ItemFormSet(...)}`` -> ``items.0.qty``).
+
+        Build them from :func:`formset_data` if the client sends a list.
+        """
+        return {}
 
     def _precognize(self, handler: Callable[..., HttpResponse], *args: Any, **kwargs: Any) -> HttpResponse:
         request = self.request  # type: ignore[attr-defined]
         if is_precognitive(request):
+
+            def respond(form: Any) -> HttpResponse:
+                validator = combine(form, **self.get_precognition_formsets(form))
+                validator.is_valid()
+                return response_for_errors(request, validator.errors)
+
             # Shadow form_valid/form_invalid on the instance, so even a
             # subclass override with side effects before super() is skipped.
             # The parent's post() still runs its setup (e.g. UpdateView sets
             # self.object) and builds/validates the form normally.
-            self.form_valid = lambda form: response_for_errors(request, {})  # type: ignore[method-assign]
-            self.form_invalid = lambda form: response_for_errors(request, form.errors)  # type: ignore[method-assign]
+            self.form_valid = respond  # type: ignore[method-assign]
+            self.form_invalid = respond  # type: ignore[method-assign]
         return handler(request, *args, **kwargs)
 
     def post(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
@@ -61,6 +78,26 @@ class PrecognitionFormMixin:
 
     def put(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
         return self._precognize(super().put, *args, **kwargs)  # type: ignore[misc]
+
+
+def formset_data(items: Any, prefix: str, *, initial: int = 0) -> dict[str, Any]:
+    """Turn a list of row dicts from the client into formset input.
+
+    ``formset_data([{"qty": 1}, {"qty": 2}], "items")`` gives the
+    ``items-0-qty`` keys and the management form (``items-TOTAL_FORMS``...).
+    Bind it with the same ``prefix``. For model formsets, pass ``initial``:
+    the number of leading rows that are existing objects (with their ``id``).
+    """
+    rows = items if isinstance(items, (list, tuple)) else []
+    data: dict[str, Any] = {
+        f"{prefix}-TOTAL_FORMS": str(len(rows)),
+        f"{prefix}-INITIAL_FORMS": str(initial),
+    }
+    for index, row in enumerate(rows):
+        if isinstance(row, dict):
+            for key, value in row.items():
+                data[f"{prefix}-{index}-{key}"] = value
+    return data
 
 
 FormFactory = Callable[..., Any]
@@ -86,8 +123,8 @@ def precognitive(
         @precognitive          # marks the view; you call precognition_response()
         def custom(request): ...
 
-    With ``form_class`` the form is bound to the request data (JSON bodies are
-    decoded) and ``request.FILES``. The view body is never called for a
+    With ``form_class`` the form is bound via :func:`form_data` (JSON and the
+    clients' multipart encoding are decoded). The view body is never called for a
     precognitive request.
 
     ``async def`` views are supported: the wrapper stays a coroutine function
@@ -103,7 +140,8 @@ def precognitive(
         if get_form is not None:
             return get_form(request, *args, **kwargs)
         assert form_class is not None
-        return form_class(data=request_data(request), files=request.FILES)
+        data, files = form_data(request, form_class)
+        return form_class(data=data, files=files)
 
     def validate(request: HttpRequest, form: Any) -> HttpResponse:
         form.is_valid()

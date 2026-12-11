@@ -153,6 +153,67 @@ check('validator: nested DRF field', async () => {
     assert.equal(v.hasErrors(), false);
 });
 
+// --- files: the client switches to multipart with bracket keys ------------
+
+const file = (name, size = 4) => new File(['x'.repeat(size)], name, { type: 'image/png' });
+
+check('multipart forms: bracket arrays and a file validate', async () => {
+    const r = await precog('post', '/upload/', {
+        name: 'Ann', avatar: file('a.png'), agree: true, tags: ['a', 'b'],
+    });
+    assert.equal(r.kind, 'success');
+});
+
+check('multipart forms: `false` checkbox stays false', async () => {
+    const r = await precog('post', '/upload/', { name: 'Ann', avatar: file('a.png'), agree: false });
+    assert.equal(r.kind, 'validation');
+    assert.deepEqual(Object.keys(r.errors), ['agree']);
+});
+
+check('multipart DRF: nested fields and lists validate with dot-path errors', async () => {
+    const r = await precog('post', '/api/upload/', {
+        name: 'Ann', avatar: file('a.png'), agree: true,
+        address: { city: 'Paris', zip: 'abc' }, tags: ['ok', 'toolong'],
+    });
+    assert.equal(r.kind, 'validation');
+    assert.deepEqual(Object.keys(r.errors).sort(), ['address.zip', 'tags.1']);
+});
+
+check('multipart DRF: real submit receives the same structure', async () => {
+    const response = await client.post('/api/upload/', {
+        name: 'Ann', avatar: file('a.png'), agree: false,
+        address: { city: 'Paris', zip: '75001' }, tags: ['ok'], docs: [file('d1.txt'), file('d2.txt')],
+    }, { precognitive: false });
+    assert.equal(response.status, 201);
+    assert.deepEqual(response.data, {
+        city: 'Paris', tags: ['ok'], agree: false, avatar: 'a.png', docs: ['d1.txt', 'd2.txt'],
+    });
+});
+
+check('validator with validateFiles(): file errors on the touched field', async () => {
+    const data = { name: 'Ann', avatar: file('big.png', 100), agree: true };
+    const v = createValidator((c) => c.post('/upload/', data), data).setTimeout(0).validateFiles();
+    await settle(v, 'avatar');
+    assert.deepEqual(v.errors(), { avatar: ['Avatar too large.'] });
+});
+
+// --- formsets ----------------------------------------------------------------
+
+check('formsets: row errors map to items.N.field', async () => {
+    const r = await precog('post', '/orders/', {
+        customer: 'Ann', items: [{ name: 'Pen', qty: 2 }, { name: '', qty: 99 }],
+    });
+    assert.equal(r.kind, 'validation');
+    assert.deepEqual(Object.keys(r.errors).sort(), ['items.1.name', 'items.1.qty']);
+});
+
+check('validator: touching one formset row field', async () => {
+    const data = { customer: '', items: [{ name: '', qty: 99 }] };
+    const v = createValidator((c) => c.post('/orders/', data), data).setTimeout(0);
+    await settle(v, 'items.0.qty');
+    assert.deepEqual(Object.keys(v.errors()), ['items.0.qty']);
+});
+
 // ----------------------------------------------------------------------------
 
 let failed = 0;

@@ -141,3 +141,97 @@ async def async_explicit(request):
 async def async_unmarked(request):
     SIDE_EFFECTS.append("async_unmarked")
     return HttpResponse("ran", status=201)
+
+
+# --- multipart / file uploads (the clients' bracket encoding) -------------
+
+from django.views.generic import FormView  # noqa: E402
+
+
+class UploadForm(forms.Form):
+    name = forms.CharField()
+    avatar = forms.FileField()
+    agree = forms.BooleanField()
+    tags = forms.MultipleChoiceField(choices=[("a", "a"), ("b", "b"), ("c", "c")], required=False)
+
+    def clean_avatar(self):
+        avatar = self.cleaned_data["avatar"]
+        if avatar.size > 10:
+            raise forms.ValidationError("Avatar too large.")
+        return avatar
+
+
+class UploadView(PrecognitionFormMixin, FormView):
+    form_class = UploadForm
+    template_name = "testapp/post_form.html"
+    success_url = "/done/"
+
+
+class UploadSerializer(serializers.Serializer):
+    name = serializers.CharField()
+    avatar = serializers.FileField()
+    agree = serializers.BooleanField()
+    address = AddressSerializer()
+    tags = serializers.ListField(child=serializers.CharField(max_length=5))
+    docs = serializers.ListField(child=serializers.FileField(), required=False)
+
+
+class UploadAPIView(PrecognitionMixin, APIView):
+    precognition_serializer_class = UploadSerializer
+
+    def post(self, request):
+        serializer = UploadSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        SIDE_EFFECTS.append("upload")
+        return Response({
+            "city": data["address"]["city"],
+            "tags": data["tags"],
+            "agree": data["agree"],
+            "avatar": data["avatar"].name,
+            "docs": [d.name for d in data.get("docs", [])],
+        }, status=201)
+
+
+# --- formsets --------------------------------------------------------------
+
+from django_precognition import combine, formset_data, request_data  # noqa: E402
+
+
+class OrderForm(forms.Form):
+    customer = forms.CharField()
+
+
+class ItemForm(forms.Form):
+    name = forms.CharField()
+    qty = forms.IntegerField(max_value=10)
+
+
+ItemFormSet = forms.formset_factory(ItemForm, extra=0, min_num=1, validate_min=True)
+
+
+def item_formset(request):
+    items = request_data(request).get("items", [])
+    return ItemFormSet(formset_data(items, "items"), prefix="items")
+
+
+class OrderView(PrecognitionFormMixin, FormView):
+    form_class = OrderForm
+    template_name = "testapp/post_form.html"
+    success_url = "/done/"
+
+    def get_precognition_formsets(self, form):
+        return {"items": item_formset(self.request)}
+
+    def form_valid(self, form):
+        SIDE_EFFECTS.append("order")
+        return super().form_valid(form)
+
+
+@precognitive
+def order_fbv(request):
+    form = OrderForm(request_data(request))
+    if response := precognition_response(request, combine(form, items=item_formset(request))):
+        return response
+    SIDE_EFFECTS.append("order_fbv")
+    return HttpResponse(status=201)
