@@ -105,3 +105,39 @@ class PlainAPIView(PrecognitionMixin, APIView):
     def post(self, request):
         SIDE_EFFECTS.append("plain")
         return Response(status=201)
+
+
+# --- async function views --------------------------------------------------
+
+
+@precognitive(form_class=PostForm)
+async def async_create(request):
+    SIDE_EFFECTS.append("async")
+    return HttpResponse("created", status=201)
+
+
+async def _async_get_form(request, pk):
+    post = await Post.objects.aget(pk=pk)
+    return PostForm(request.POST, instance=post)
+
+
+@precognitive(get_form=_async_get_form)
+async def async_edit(request, pk):
+    SIDE_EFFECTS.append("async_edit")
+    return HttpResponse("updated")
+
+
+@precognitive
+async def async_explicit(request):
+    from django_precognition import aprecognition_response
+
+    form = PostForm(request.POST)
+    if response := await aprecognition_response(request, form):
+        return response
+    SIDE_EFFECTS.append("async_explicit")
+    return HttpResponse("created", status=201)
+
+
+async def async_unmarked(request):
+    SIDE_EFFECTS.append("async_unmarked")
+    return HttpResponse("ran", status=201)

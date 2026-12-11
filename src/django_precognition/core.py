@@ -20,6 +20,7 @@ import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.utils.cache import patch_vary_headers
@@ -174,6 +175,23 @@ def precognition_response(request: HttpRequest, validator: Any) -> HttpResponse 
     if not is_precognitive(request):
         return None
     return response_for_errors(request, errors_of(validator))
+
+
+async def aprecognition_response(request: HttpRequest, validator: Any) -> HttpResponse | None:
+    """Async version of :func:`precognition_response` for ``async def`` views.
+
+    Validation runs via ``sync_to_async``, since it may query the database::
+
+        @precognitive
+        async def create_post(request):
+            form = PostForm(request.POST)
+            if response := await aprecognition_response(request, form):
+                return response
+            ...
+    """
+    if not is_precognitive(request):
+        return None
+    return await sync_to_async(precognition_response)(request, validator)
 
 
 def request_data(request: HttpRequest) -> Any:

@@ -71,6 +71,21 @@ def create_post(request):
 
 `precognition_response()` accepts anything with `is_valid()` and `.errors`, including DRF serializers.
 
+### Async views
+
+`@precognitive` also works on `async def` views. Validation runs through `sync_to_async`, since it can query the database. `get_form` can be async too:
+
+```python
+async def get_post_form(request, pk):
+    return PostForm(request.POST, instance=await Post.objects.aget(pk=pk))
+
+@precognitive(get_form=get_post_form)
+async def edit_post(request, pk):
+    ...
+```
+
+With the explicit style, use `await aprecognition_response(request, form)`. `PrecognitionMiddleware` supports both sync and async, so it runs under ASGI without an extra sync/async switch.
+
 ## Django REST Framework
 
 ```python

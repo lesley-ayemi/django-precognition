@@ -3,6 +3,7 @@
 from .core import (
     ALLOWED_REQUEST_HEADERS,
     EXPOSED_HEADERS,
+    aprecognition_response,
     filter_errors,
     flatten_errors,
     is_precognitive,
@@ -12,12 +13,13 @@ from .core import (
 )
 from .forms import PrecognitionFormMixin, precognitive
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 __all__ = [
     "ALLOWED_REQUEST_HEADERS",
     "EXPOSED_HEADERS",
     "PrecognitionFormMixin",
+    "aprecognition_response",
     "filter_errors",
     "flatten_errors",
     "is_precognitive",
