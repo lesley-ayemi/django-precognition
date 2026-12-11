@@ -6,6 +6,7 @@ import functools
 from collections.abc import Callable
 from typing import Any
 
+from asgiref.sync import iscoroutinefunction, markcoroutinefunction, sync_to_async
 from django.http import HttpRequest, HttpResponse
 from django.utils.cache import patch_vary_headers
 
@@ -88,9 +89,15 @@ def precognitive(
     With ``form_class`` the form is bound to the request data (JSON bodies are
     decoded) and ``request.FILES``. The view body is never called for a
     precognitive request.
+
+    ``async def`` views are supported: the wrapper stays a coroutine function
+    and form building/validation run via ``sync_to_async``. ``get_form`` may
+    itself be ``async`` when the view is.
     """
     if form_class is not None and get_form is not None:
         raise TypeError("Pass form_class or get_form, not both.")
+
+    handles_validation = form_class is not None or get_form is not None
 
     def build_form(request: HttpRequest, *args: Any, **kwargs: Any) -> Any:
         if get_form is not None:
@@ -98,17 +105,40 @@ def precognitive(
         assert form_class is not None
         return form_class(data=request_data(request), files=request.FILES)
 
-    def decorator(func: Callable[..., HttpResponse]) -> Callable[..., HttpResponse]:
-        @functools.wraps(func)
-        def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
-            if is_precognitive(request) and (form_class or get_form):
-                form = build_form(request, *args, **kwargs)
-                form.is_valid()
-                response = response_for_errors(request, form.errors)
-            else:
-                response = func(request, *args, **kwargs)
-            patch_vary_headers(response, (PRECOGNITION_HEADER,))
-            return response
+    def validate(request: HttpRequest, form: Any) -> HttpResponse:
+        form.is_valid()
+        return response_for_errors(request, form.errors)
+
+    def decorator(func: Callable[..., Any]) -> Callable[..., Any]:
+        if iscoroutinefunction(func):
+
+            @functools.wraps(func)
+            async def async_wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
+                if is_precognitive(request) and handles_validation:
+                    if get_form is not None and iscoroutinefunction(get_form):
+                        form = await get_form(request, *args, **kwargs)
+                    else:
+                        form = await sync_to_async(build_form)(request, *args, **kwargs)
+                    # Validation may query the DB (unique checks, ModelChoiceField).
+                    response = await sync_to_async(validate)(request, form)
+                else:
+                    response = await func(request, *args, **kwargs)
+                patch_vary_headers(response, (PRECOGNITION_HEADER,))
+                return response
+
+            wrapper: Callable[..., Any] = markcoroutinefunction(async_wrapper)
+        else:
+            if get_form is not None and iscoroutinefunction(get_form):
+                raise TypeError("An async get_form needs an async view.")
+
+            @functools.wraps(func)
+            def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
+                if is_precognitive(request) and handles_validation:
+                    response = validate(request, build_form(request, *args, **kwargs))
+                else:
+                    response = func(request, *args, **kwargs)
+                patch_vary_headers(response, (PRECOGNITION_HEADER,))
+                return response
 
         wrapper.precognitive = True  # type: ignore[attr-defined]
         return wrapper
